@@ -1,0 +1,6 @@
+# Tabla de rutas para R4 con MTU
+# Formato: dest_ip port_start port_end gateway_ip gateway_port MTU
+127.0.0.1 8881 8883 127.0.0.1 8882 80
+127.0.0.1 8881 8883 127.0.0.1 8885 140
+127.0.0.1 8885 8885 127.0.0.1 8885 140
+

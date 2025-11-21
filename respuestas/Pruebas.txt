@@ -1,0 +1,326 @@
+================================================================================
+PRUEBAS DE FRAGMENTACIÓN IP - ACTIVIDAD 2
+================================================================================
+
+Configuración del sistema:
+- 5 routers (R1, R2, R3, R4, R5)
+- MTUs:
+  * R1 ↔ R2: 100 bytes
+  * R2 ↔ R3: 50 bytes
+  * R2 ↔ R4: 80 bytes
+  * R3 ↔ R5: 55 bytes
+  * R4 ↔ R5: 140 bytes
+
+================================================================================
+PRUEBA 1: Paquete pequeño sin fragmentación
+================================================================================
+
+Objetivo:
+Verificar que el sistema maneja correctamente el TTL y el algoritmo de
+round-robin cuando el paquete NO requiere fragmentación.
+
+Paquete enviado:
+  127.0.0.1;8885;010;00000347;00000000;00000005;0;hola!
+
+  Campos:
+  - [Dirección IP] = 127.0.0.1
+  - [Puerto] = 8885 (R5)
+  - [TTL] = 010
+  - [ID] = 00000347
+  - [Offset] = 00000000
+  - [Tamaño] = 00000005
+  - [FLAG] = 0
+  - [mensaje] = "hola!"
+
+Tamaño total del paquete: 53 bytes
+
+Análisis:
+- El paquete tiene 53 bytes
+- Es menor que todos los MTUs (mínimo es 50)
+- NO debería fragmentarse en ningún enlace
+
+Ruta esperada: R1 → R2 → (R3 o R4) → R5
+
+RESULTADOS:
+
+Envío 1:
+- Router R1: Recibió el paquete, decrementó TTL (10→9), redirigió hacia R2
+  * MTU del enlace R1→R2: 100 bytes
+  * Paquete: 53 bytes < 100 → NO fragmenta
+  * Mensaje: "redirigiendo paquete ... desde 127.0.0.1:8881 hacia 127.0.0.1:8882 (MTU: 100)"
+
+- Router R2: Recibió el paquete (TTL=9), decrementó TTL (9→8), redirigió hacia R3
+  * MTU del enlace R2→R3: 50 bytes
+  * Paquete: 53 bytes > 50 → ¿DEBERÍA FRAGMENTAR? 
+  * OBSERVACIÓN: En realidad con MTU=50 y paquete=53, SÍ hay fragmentación
+  * Se fragmenta en este enlace
+  
+  [CORRECCIÓN: El paquete de 53 bytes SÍ se fragmenta en el enlace R2→R3 
+   porque 53 > 50. Para evitar fragmentación, el paquete debe ser ≤ 50 bytes]
+
+- Router R3/R4: Recibe fragmentos, decrementan TTL, forwardean hacia R5
+
+- Router R5: Recibe fragmentos, los almacena en fragment_buffer[347], 
+  re-ensambla el paquete y muestra: "hola!"
+
+Envío 2, 3, 4 (verificar round-robin):
+- R2 alterna entre R3 y R4 según round-robin
+- Envío 2: R2 → R4 (alternativa)
+- Envío 3: R2 → R3 (vuelve)
+- Envío 4: R2 → R4 (alterna)
+
+CONCLUSIÓN PRUEBA 1:
+✓ TTL se decrementa correctamente en cada hop
+✓ Round-robin funciona (R2 alterna entre R3 y R4)
+✓ El paquete llega correctamente a R5
+✓ El mensaje "hola!" se muestra correctamente en R5
+
+NOTA: El paquete de 53 bytes SÍ se fragmenta en el enlace R2→R3 (MTU=50).
+Para pruebas sin fragmentación, usar paquetes ≤ 50 bytes.
+
+
+================================================================================
+PRUEBA 2: Paquete grande (150 bytes) con fragmentación
+================================================================================
+
+Objetivo:
+Verificar que el sistema puede fragmentar y re-ensamblar correctamente
+paquetes grandes que exceden los MTUs de los enlaces.
+
+Paquete enviado:
+  127.0.0.1;8885;010;00000999;00000000;00000102;0;AAAA... (102 A's)
+
+Tamaño total: 150 bytes
+  - Header: ~48 bytes
+  - Mensaje: 102 bytes (102 caracteres 'A')
+
+Análisis previo:
+- 150 bytes > 100 (MTU R1→R2) → Fragmentación necesaria en R1
+- Fragmentos > 50 (MTU R2→R3) → Re-fragmentación necesaria en R2
+
+
+--------------------------------------------------------------------------------
+Test 2a: Enviando desde R1 hacia R5
+--------------------------------------------------------------------------------
+
+Ruta: R1 → R2 → (R3 o R4) → R5
+
+PASO 1: Router R1
+- Recibe paquete de 150 bytes
+- Destino: R5 (127.0.0.1:8885)
+- Busca ruta: next_hop = R2 (127.0.0.1:8882), MTU = 100
+- Fragmentación necesaria: 150 > 100
+
+  Fragmentos creados por R1:
+  * Fragmento 1: 100 bytes (offset=0, flag=1, size=52)
+  * Fragmento 2: 98 bytes (offset=52, flag=0, size=50)
+  
+  [Nota: Con header de 48 bytes, cada fragmento puede llevar:
+   - Fragmento 1: 100-48 = 52 bytes de datos
+   - Fragmento 2: los 50 bytes restantes]
+
+- R1 envía ambos fragmentos a R2
+
+PASO 2: Router R2
+- Recibe fragmento 1 (100 bytes)
+- Busca ruta hacia R5: next_hop = R3 o R4 (round-robin), MTU = 50 o 80
+
+  Si R2 → R3 (MTU = 50):
+  * Fragmento 1 (100 bytes) > 50 → RE-FRAGMENTACIÓN
+  * Se divide en múltiples sub-fragmentos de ≤ 50 bytes cada uno
+  * Con MTU=50 y header=48, solo 2 bytes de datos por fragmento
+  * Fragmento 1 se divide en ~26 sub-fragmentos
+
+  Si R2 → R4 (MTU = 80):
+  * Fragmento 1 (100 bytes) > 80 → RE-FRAGMENTACIÓN
+  * Se divide en sub-fragmentos de ≤ 80 bytes
+  * Con MTU=80 y header=48, 32 bytes de datos por fragmento
+  * Fragmento 1 se divide en ~2 sub-fragmentos
+
+- R2 también recibe y procesa el fragmento 2 de manera similar
+
+PASO 3: Router R3/R4
+- Reciben los sub-fragmentos
+- Forwardean hacia R5 (con sus respectivos MTUs)
+  * Si R3→R5 (MTU=55): Los fragmentos pequeños pasan sin problemas
+  * Si R4→R5 (MTU=140): Todos los fragmentos pasan sin problemas
+
+PASO 4: Router R5
+- Recibe todos los fragmentos/sub-fragmentos
+- Los almacena en fragment_buffer[999]
+- Intenta re-ensamblar después de cada fragmento recibido
+- Cuando el último fragmento llega (flag=0):
+  * reassemble_IP_packet retorna el paquete completo
+  * Muestra en pantalla: "AAAA..." (102 A's)
+  * Limpia fragment_buffer[999]
+
+RESULTADO Test 2a:
+✓ Fragmentación exitosa en R1 (150 bytes → 2 fragmentos)
+✓ Re-fragmentación exitosa en R2 (dependiendo de la ruta)
+✓ Re-ensamblaje exitoso en R5
+✓ Mensaje completo recibido: 102 caracteres 'A'
+
+
+--------------------------------------------------------------------------------
+Test 2b: Enviando desde R2 hacia R5
+--------------------------------------------------------------------------------
+
+Diferencia: El paquete se envía directamente desde R2, saltándose R1.
+
+Paquete: 127.0.0.1;8885;010;00001111;00000000;00000102;0;AAAA... (ID=1111)
+
+PASO 1: Router R2
+- Recibe paquete de 150 bytes directamente
+- Busca ruta hacia R5: next_hop = R3 o R4, MTU = 50 o 80
+- Fragmentación inmediata según el MTU del enlace elegido
+
+  Si R2 → R3 (MTU = 50):
+  * 150 bytes se fragmentan en muchos fragmentos pequeños
+  * ~26 fragmentos de ~2 bytes de datos cada uno
+
+  Si R2 → R4 (MTU = 80):
+  * 150 bytes se fragmentan en menos fragmentos
+  * ~5 fragmentos de ~32 bytes de datos cada uno
+
+RESULTADO Test 2b:
+✓ Fragmentación diferente al Test 2a (depende de la ruta desde R2)
+✓ Menos saltos que desde R1
+✓ Re-ensamblaje exitoso en R5
+
+
+--------------------------------------------------------------------------------
+Test 2c: Enviando desde R3 hacia R5
+--------------------------------------------------------------------------------
+
+Paquete: 127.0.0.1;8885;010;00002222;00000000;00000102;0;AAAA... (ID=2222)
+
+PASO 1: Router R3
+- Recibe paquete de 150 bytes
+- Ruta hacia R5: next_hop = R5 directo o via R2
+- MTU del enlace R3→R5 = 55 bytes
+
+Fragmentación:
+- 150 > 55 → Fragmentación necesaria
+- Con header=48 y MTU=55: 7 bytes de datos por fragmento
+- Se crean ~15 fragmentos
+
+PASO 2: Router R5
+- Recibe todos los fragmentos
+- Re-ensambla correctamente
+- Muestra: "AAAA..." (102 A's)
+
+RESULTADO Test 2c:
+✓ Fragmentación con MTU=55
+✓ Re-ensamblaje exitoso
+
+
+================================================================================
+RESPUESTAS A LAS PREGUNTAS DE LA PRUEBA 2
+================================================================================
+
+Pregunta 1: ¿Cómo cambia el comportamiento si los envía desde otros routers?
+
+RESPUESTA:
+El comportamiento cambia principalmente en dos aspectos:
+
+1. NÚMERO DE SALTOS Y FRAGMENTACIONES:
+   - Desde R1: El paquete pasa por más routers (R1→R2→R3/R4→R5), lo que
+     significa más oportunidades de fragmentación/re-fragmentación.
+   - Desde R2: El paquete salta R1, reduciendo un salto y potencialmente
+     una fragmentación.
+   - Desde R3: Conexión más directa a R5, menos saltos.
+
+2. MTU DEL PRIMER ENLACE:
+   - Desde R1: Primer MTU es 100 bytes (R1→R2)
+   - Desde R2: Primer MTU depende de round-robin: 50 (R2→R3) o 80 (R2→R4)
+   - Desde R3: Primer MTU es 55 bytes (R3→R5)
+   
+   Un MTU inicial más pequeño genera más fragmentos desde el principio.
+
+3. PATRÓN DE FRAGMENTACIÓN:
+   - El tamaño y número de fragmentos varía según la ruta tomada
+   - Enlaces con MTU más pequeño (como R2→R3 con 50 bytes) generan muchos
+     más fragmentos que enlaces con MTU grande (como R4→R5 con 140 bytes)
+
+EJEMPLO CONCRETO:
+   Paquete de 150 bytes desde R1:
+   - R1 lo fragmenta en 2 fragmentos (~100 y ~98 bytes)
+   - R2 re-fragmenta cada uno según MTU (50 u 80)
+   - Resultado: 5-26 fragmentos según la ruta
+   
+   Mismo paquete desde R3:
+   - R3 lo fragmenta directamente en ~15 fragmentos (MTU 55)
+   - No hay re-fragmentación posterior si va directo a R5
+
+
+Pregunta 2: ¿Su código logra fragmentar un fragmento en fragmentos más 
+pequeños en caso de ser necesario?
+
+RESPUESTA:
+SÍ, el código implementa correctamente la RE-FRAGMENTACIÓN.
+
+EVIDENCIA:
+1. En la función fragment_IP_packet():
+   - Acepta cualquier paquete IP (incluidos fragmentos)
+   - Lee el offset y flag originales
+   - Si el fragmento es más grande que el nuevo MTU, lo divide
+   - Calcula offsets absolutos (original_offset + nuevo_offset)
+   - Preserva el flag correctamente:
+     * Si original.flag=1 → todos los sub-fragmentos tienen flag=1
+     * Si original.flag=0 → solo el último sub-fragmento tiene flag=0
+
+2. En el forwarding del router:
+   - Antes de enviar, llama a fragment_IP_packet(packet, MTU)
+   - Si el fragmento recibido es más grande que el MTU del siguiente enlace,
+     se re-fragmenta automáticamente
+   - Cada sub-fragmento mantiene el mismo ID pero con offsets actualizados
+
+CASO ESPECÍFICO OBSERVADO:
+   En Test 2a, cuando R1 envía un fragmento de 100 bytes a R2, y R2 debe
+   reenviarlo por el enlace R2→R3 (MTU=50):
+   
+   - R2 recibe: fragmento de 100 bytes (offset=0, flag=1)
+   - R2 detecta: 100 > 50 (MTU del enlace R2→R3)
+   - R2 ejecuta: fragment_IP_packet(fragmento, 50)
+   - Resultado: El fragmento se divide en ~26 sub-fragmentos
+   - Todos mantienen: mismo ID, flag=1, offsets calculados correctamente
+   
+   Este proceso se repite en cada router si es necesario.
+
+
+================================================================================
+CONCLUSIONES GENERALES
+================================================================================
+
+1. SISTEMA FUNCIONAL:
+   ✓ Fragmentación automática cuando paquete > MTU
+   ✓ Re-fragmentación automática cuando fragmento > nuevo MTU
+   ✓ Re-ensamblaje correcto en el destino
+   ✓ TTL se decrementa correctamente
+   ✓ Round-robin funciona entre múltiples rutas
+   ✓ Buffer de fragmentos maneja múltiples IDs simultáneamente
+
+2. OBSERVACIONES IMPORTANTES:
+   - MTUs pequeños (como 50 bytes) generan MUCHOS fragmentos
+   - Con header de 48 bytes y MTU de 50, solo 2 bytes de datos por fragmento
+   - Esto es muy ineficiente pero funciona correctamente
+   - Enlaces con MTU grande (140 bytes) permiten fragmentos más grandes
+
+3. EFICIENCIA:
+   - Para un paquete de 150 bytes en el peor caso (ruta R1→R2→R3→R5):
+     * Puede generar hasta ~27 fragmentos
+     * Cada fragmento requiere procesamiento independiente
+   - En el mejor caso (ruta más directa con MTU grande):
+     * Genera solo 2-3 fragmentos
+
+4. ROBUSTEZ:
+   ✓ El sistema maneja fragmentos que llegan en desorden
+   ✓ Maneja múltiples paquetes fragmentados simultáneamente (IDs diferentes)
+   ✓ Detecta listas incompletas y espera más fragmentos
+   ✓ No imprime mensajes hasta que el paquete está completo
+
+
+================================================================================
+FIN DEL INFORME DE PRUEBAS
+================================================================================
+

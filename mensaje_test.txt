@@ -1,0 +1,6 @@
+Línea 1: Este es un mensaje de prueba
+Línea 2: Probando el sistema de routers
+Línea 3: Con múltiples líneas
+Línea 4: Cada línea es un paquete
+Línea 5: Final del mensaje
+

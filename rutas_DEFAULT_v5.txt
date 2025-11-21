@@ -1,0 +1,4 @@
+# Tabla de rutas para Router Default (127.0.0.1:7000)
+# Este router simula el "resto del Internet"
+# No reenvía paquetes, solo los recibe y muestra el mensaje
+

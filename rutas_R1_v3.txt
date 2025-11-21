@@ -1,0 +1,3 @@
+# Tabla de rutas para R1 (Ejemplo 3: 5 routers)
+127.0.0.1 8882 8885 127.0.0.1 8882
+

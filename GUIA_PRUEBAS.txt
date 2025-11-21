@@ -1,0 +1,239 @@
+================================================================================
+GUÍA PARA EJECUTAR LAS PRUEBAS DE FRAGMENTACIÓN
+================================================================================
+
+Esta guía explica cómo ejecutar las pruebas finales del sistema de
+fragmentación IP.
+
+================================================================================
+PREPARACIÓN
+================================================================================
+
+Archivos necesarios:
+  ✓ router.py                   - Router con fragmentación implementada
+  ✓ rutas_R*_v3_mtu.txt         - Tablas de rutas con MTU (5 archivos)
+  ✓ iniciar_routers.sh          - Script para iniciar los 5 routers
+  ✓ realizar_pruebas.py         - Script para ejecutar las pruebas
+  ✓ generar_paquete_150bytes.py - Genera paquete de 150 bytes
+
+
+================================================================================
+PASO 1: INICIAR LOS ROUTERS
+================================================================================
+
+Terminal 1:
+-----------
+$ cd /Users/vicentemunoz/Downloads/Copia\ Redes-6
+$ ./iniciar_routers.sh
+
+Esto iniciará los 5 routers:
+  - R1: puerto 8881 (logs/R1.log)
+  - R2: puerto 8882 (logs/R2.log)
+  - R3: puerto 8883 (logs/R3.log)
+  - R4: puerto 8884 (logs/R4.log)
+  - R5: puerto 8885 (logs/R5.log)
+
+Los routers quedarán corriendo en segundo plano.
+
+
+================================================================================
+PASO 2: EJECUTAR LAS PRUEBAS
+================================================================================
+
+Terminal 2:
+-----------
+$ cd /Users/vicentemunoz/Downloads/Copia\ Redes-6
+$ python3 realizar_pruebas.py
+
+Este script ejecutará:
+  - Prueba 1: Paquete pequeño (53 bytes)
+  - Prueba 2: Paquete grande (150 bytes)
+    * Desde R1
+    * Desde R2
+    * Desde R3
+
+
+================================================================================
+PASO 3: MONITOREAR LOS LOGS
+================================================================================
+
+Terminal 3 (opcional):
+----------------------
+Para ver los logs en tiempo real:
+
+$ cd /Users/vicentemunoz/Downloads/Copia\ Redes-6
+
+# Ver log de R5 (destino):
+$ tail -f logs/R5.log
+
+# Ver todos los logs:
+$ tail -f logs/*.log
+
+En los logs podrá observar:
+  - Mensajes de redirección con MTU
+  - Fragmentación de paquetes
+  - Re-ensamblaje en R5
+  - Mensajes completos recibidos
+
+
+================================================================================
+PASO 4: DETENER LOS ROUTERS
+================================================================================
+
+Cuando termine las pruebas:
+
+$ pkill -f "python3 router.py"
+
+O use Ctrl+C en la terminal donde están corriendo.
+
+
+================================================================================
+PRUEBAS MANUALES CON NETCAT
+================================================================================
+
+Si desea enviar paquetes manualmente con netcat:
+
+# Paquete pequeño (Prueba 1):
+$ echo -n "127.0.0.1;8885;010;00000347;00000000;00000005;0;hola!" | nc -u 127.0.0.1 8881
+
+# Paquete grande (Prueba 2):
+$ python3 generar_paquete_150bytes.py > paquete_150.txt
+$ cat paquete_150.txt | nc -u 127.0.0.1 8881
+
+
+================================================================================
+VERIFICACIÓN DE RESULTADOS
+================================================================================
+
+PRUEBA 1 (Paquete pequeño):
+---------------------------
+Esperado en R5:
+  - Mensaje: "hola!"
+  - Sin fragmentación (53 bytes < 100 MTU)
+  - TTL decrementado en cada salto
+  
+Verificar en logs:
+  $ grep "hola!" logs/R5.log
+  
+Debe mostrar el mensaje recibido.
+
+
+PRUEBA 2 (Paquete grande):
+--------------------------
+Esperado en R5:
+  - Mensaje: 102 caracteres 'A'
+  - Fragmentación en R1 (150 > 100)
+  - Re-fragmentación en R2 según ruta
+  - Re-ensamblaje en R5
+  
+Verificar en logs:
+  $ grep "AAAA" logs/R5.log
+  
+Debe mostrar el mensaje completo con 102 A's.
+
+Verificar fragmentación:
+  $ grep "MTU:" logs/R1.log
+  $ grep "MTU:" logs/R2.log
+  
+Debe mostrar mensajes de redirección con los MTUs.
+
+
+================================================================================
+ESTRUCTURA DE DIRECTORIOS
+================================================================================
+
+Copia Redes-6/
+├── router.py                    # Router con fragmentación
+├── rutas_R1_v3_mtu.txt         # Tablas de rutas con MTU
+├── rutas_R2_v3_mtu.txt
+├── rutas_R3_v3_mtu.txt
+├── rutas_R4_v3_mtu.txt
+├── rutas_R5_v3_mtu.txt
+├── iniciar_routers.sh          # Script de inicio
+├── realizar_pruebas.py         # Script de pruebas
+├── generar_paquete_150bytes.py # Generador de paquete
+├── logs/                       # Directorio de logs (se crea automático)
+│   ├── R1.log
+│   ├── R2.log
+│   ├── R3.log
+│   ├── R4.log
+│   └── R5.log
+└── respuestas/
+    └── Pruebas.txt             # Resultados documentados
+
+
+================================================================================
+SOLUCIÓN DE PROBLEMAS
+================================================================================
+
+Problema: "Address already in use"
+Solución: 
+  $ pkill -f "python3 router.py"
+  Esperar 2 segundos y volver a iniciar
+
+Problema: No se ven logs
+Solución:
+  Verificar que se creó el directorio logs/
+  $ ls -la logs/
+
+Problema: Paquetes no llegan a R5
+Solución:
+  1. Verificar que los 5 routers están corriendo:
+     $ ps aux | grep "python3 router.py"
+  2. Verificar las tablas de rutas
+  3. Revisar logs de cada router para ver donde se detiene
+
+Problema: Mensaje incompleto en R5
+Solución:
+  - Es normal si faltan fragmentos
+  - El sistema espera a que lleguen todos
+  - Verificar que no hay fragmentos perdidos en la red
+
+
+================================================================================
+COMANDOS ÚTILES
+================================================================================
+
+# Ver procesos de routers:
+$ ps aux | grep "python3 router.py"
+
+# Matar todos los routers:
+$ pkill -f "python3 router.py"
+
+# Ver logs en tiempo real (todos):
+$ tail -f logs/*.log
+
+# Ver solo mensajes recibidos en R5:
+$ grep -v "redirigiendo" logs/R5.log
+
+# Contar fragmentos enviados:
+$ grep "Enviando fragmento" logs/*.log | wc -l
+
+# Ver MTUs usados:
+$ grep "MTU:" logs/*.log
+
+
+================================================================================
+NOTAS IMPORTANTES
+================================================================================
+
+1. Los routers deben estar corriendo ANTES de enviar paquetes
+
+2. El paquete de 53 bytes se fragmentará en el enlace R2→R3 porque
+   53 > 50 (MTU). Para evitar fragmentación completamente, usar
+   paquetes ≤ 50 bytes.
+
+3. El paquete de 150 bytes generará muchos fragmentos, especialmente
+   en enlaces con MTU pequeño (R2→R3 con MTU=50).
+
+4. El re-ensamblaje solo ocurre cuando TODOS los fragmentos han llegado.
+   Si falta alguno, el mensaje no se mostrará.
+
+5. Los logs pueden ser extensos. Use grep para filtrar información
+   relevante.
+
+
+================================================================================
+FIN DE LA GUÍA
+================================================================================
+

@@ -1,0 +1,4 @@
+# Tabla de rutas para R1 con MTU
+# Formato: dest_ip port_start port_end gateway_ip gateway_port MTU
+127.0.0.1 8882 8885 127.0.0.1 8882 100
+

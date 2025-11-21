@@ -1,0 +1,5 @@
+# Tabla de rutas para R6 (Test 2 - Item 8)
+# R6 se conecta con R2 y R3
+127.0.0.1 8880 8885 127.0.0.1 8882
+127.0.0.1 8880 8885 127.0.0.1 8883
+

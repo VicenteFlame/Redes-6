@@ -1,0 +1,293 @@
+================================================================================
+EJEMPLOS VISUALES DEL NUEVO FORMATO DE PAQUETES IP
+================================================================================
+
+ESTRUCTURA DEL PAQUETE:
+-----------------------
+
+  [IP Address];[Puerto];[TTL];[ID];[Offset];[Tamaño];[FLAG];[mensaje]
+  
+      |          |       |     |      |        |       |        |
+      |          |       |     |      |        |       |        └─> Datos (variable)
+      |          |       |     |      |        |       └─> 1 dígito (0 o 1)
+      |          |       |     |      |        └─> 8 dígitos
+      |          |       |     |      └─> 8 dígitos
+      |          |       |     └─> 8 dígitos
+      |          |       └─> 3 dígitos
+      |          └─> 4 dígitos
+      └─> Siempre 127.0.0.1
+
+================================================================================
+EJEMPLO 1: PAQUETE SIMPLE (NO FRAGMENTADO)
+================================================================================
+
+DESCRIPCIÓN:
+  - Paquete completo sin fragmentar
+  - Destino: Router R5 (puerto 8885)
+  - TTL: 10 saltos
+  - ID: 1 (primer paquete)
+  - Offset: 0 (comienza en el byte 0)
+  - Tamaño: 10 bytes
+  - Flag: 0 (último/único fragmento)
+  - Mensaje: "Hola Mundo"
+
+PAQUETE:
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;010;00000001;00000000;00000010;0;Hola Mundo          │
+└──────────────────────────────────────────────────────────────────────┘
+
+DESGLOSE:
+  IP Address  : 127.0.0.1
+  Puerto      : 8885
+  TTL         : 010
+  ID          : 00000001
+  Offset      : 00000000
+  Tamaño      : 00000010
+  FLAG        : 0
+  mensaje     : Hola Mundo
+
+================================================================================
+EJEMPLO 2: FRAGMENTOS DE UN MENSAJE LARGO
+================================================================================
+
+MENSAJE ORIGINAL: "Este es un mensaje muy largo que debe ser fragmentado"
+TAMAÑO TOTAL: 53 bytes
+FRAGMENTAR EN: 3 fragmentos de ~20 bytes cada uno
+ID COMÚN: 42
+
+────────────────────────────────────────────────────────────────────────
+
+FRAGMENTO 1:
+------------
+DESCRIPCIÓN:
+  - Primer fragmento del mensaje
+  - Offset: 0 (comienza en byte 0)
+  - Tamaño: 20 bytes
+  - Flag: 1 (hay más fragmentos)
+  - Datos: "Este es un mensaje m" (20 caracteres)
+
+PAQUETE:
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;015;00000042;00000000;00000020;1;Este es un mensaje m│
+└──────────────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────────────
+
+FRAGMENTO 2:
+------------
+DESCRIPCIÓN:
+  - Segundo fragmento del mensaje
+  - Offset: 20 (comienza en byte 20)
+  - Tamaño: 20 bytes
+  - Flag: 1 (hay más fragmentos)
+  - Datos: "uy largo que debe se" (20 caracteres)
+
+PAQUETE:
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;015;00000042;00000020;00000020;1;uy largo que debe se│
+└──────────────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────────────
+
+FRAGMENTO 3:
+------------
+DESCRIPCIÓN:
+  - Tercer y último fragmento
+  - Offset: 40 (comienza en byte 40)
+  - Tamaño: 13 bytes
+  - Flag: 0 (último fragmento)
+  - Datos: "r fragmentado" (13 caracteres)
+
+PAQUETE:
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;015;00000042;00000040;00000013;0;r fragmentado       │
+└──────────────────────────────────────────────────────────────────────┘
+
+REENSAMBLAJE:
+  Al recibir todos los fragmentos con ID=42 y ordenarlos por offset:
+  
+  Offset 0:  "Este es un mensaje m"
+  Offset 20: "uy largo que debe se"
+  Offset 40: "r fragmentado"
+  
+  Mensaje reconstruido: "Este es un mensaje muy largo que debe ser fragmentado"
+
+================================================================================
+EJEMPLO 3: RE-FRAGMENTACIÓN
+================================================================================
+
+ESCENARIO:
+  Un fragmento de 80 bytes llega a un enlace con MTU=50
+  Debe ser re-fragmentado en fragmentos más pequeños
+
+FRAGMENTO ORIGINAL:
+-------------------
+  ID: 100
+  Offset: 0
+  Tamaño: 80 bytes
+  Flag: 1 (hay más fragmentos después)
+  
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;010;00000100;00000000;00000080;1;[80 bytes de datos] │
+└──────────────────────────────────────────────────────────────────────┘
+
+DESPUÉS DE RE-FRAGMENTAR (MTU=50):
+-----------------------------------
+
+SUB-FRAGMENTO 1:
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;009;00000100;00000000;00000030;1;[30 bytes de datos] │
+└──────────────────────────────────────────────────────────────────────┘
+  (MTU 50 - header ~20 bytes = ~30 bytes de datos)
+
+SUB-FRAGMENTO 2:
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;009;00000100;00000030;00000030;1;[30 bytes de datos] │
+└──────────────────────────────────────────────────────────────────────┘
+
+SUB-FRAGMENTO 3:
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;009;00000100;00000060;00000020;1;[20 bytes de datos] │
+└──────────────────────────────────────────────────────────────────────┘
+
+NOTA: El flag permanece en 1 porque en el fragmento original había más
+      fragmentos después de este.
+
+================================================================================
+EJEMPLO 4: TAMAÑO DEL HEADER
+================================================================================
+
+PAQUETE DE EJEMPLO:
+┌──────────────────────────────────────────────────────────────────────┐
+│ 127.0.0.1;8885;010;00000001;00000000;00000010;0;Hola Mundo          │
+└──────────────────────────────────────────────────────────────────────┘
+
+SEPARACIÓN HEADER-DATOS:
+  
+  HEADER:
+  ┌────────────────────────────────────────────────────┐
+  │ 127.0.0.1;8885;010;00000001;00000000;00000010;0;  │ = 48 bytes
+  └────────────────────────────────────────────────────┘
+  
+  DATOS:
+  ┌──────────────┐
+  │ Hola Mundo   │ = 10 bytes
+  └──────────────┘
+  
+  TAMAÑO TOTAL DEL PAQUETE: 48 + 10 = 58 bytes
+
+COMPARACIÓN CON MTU:
+  Si MTU = 100 → Paquete completo cabe (58 < 100) ✓
+  Si MTU = 50  → Paquete debe fragmentarse (58 > 50) ✗
+
+================================================================================
+EJEMPLO 5: CÓDIGO PYTHON PARA CREAR PAQUETES
+================================================================================
+
+from router import create_packet
+
+# Paquete simple
+paquete_simple = {
+    'dest_ip': '127.0.0.1',
+    'dest_port': 8885,
+    'ttl': 10,
+    'id': 1,
+    'offset': 0,
+    'size': 10,
+    'flag': 0,
+    'data': 'Hola Mundo'
+}
+
+paquete_str = create_packet(paquete_simple)
+print(paquete_str)
+# Output: 127.0.0.1;8885;010;00000001;00000000;00000010;0;Hola Mundo
+
+# Fragmento 1 de 3
+fragmento_1 = {
+    'dest_ip': '127.0.0.1',
+    'dest_port': 8885,
+    'ttl': 15,
+    'id': 42,
+    'offset': 0,
+    'size': 20,
+    'flag': 1,  # Hay más fragmentos
+    'data': 'Este es un mensaje m'
+}
+
+fragmento_str = create_packet(fragmento_1)
+print(fragmento_str)
+# Output: 127.0.0.1;8885;015;00000042;00000000;00000020;1;Este es un mensaje m
+
+================================================================================
+EJEMPLO 6: CÓDIGO PYTHON PARA PARSEAR PAQUETES
+================================================================================
+
+from router import parse_packet
+
+# Recibir un paquete (en bytes)
+paquete_bytes = b'127.0.0.1;8885;010;00000001;00000000;00000010;0;Hola Mundo'
+
+# Parsear
+parsed = parse_packet(paquete_bytes)
+
+print(parsed)
+# Output:
+# {
+#     'dest_ip': '127.0.0.1',
+#     'dest_port': 8885,
+#     'ttl': 10,
+#     'id': 1,
+#     'offset': 0,
+#     'size': 10,
+#     'flag': 0,
+#     'data': 'Hola Mundo'
+# }
+
+# Acceder a campos individuales
+print("Destino: {}:{}".format(parsed['dest_ip'], parsed['dest_port']))
+print("ID: {}".format(parsed['id']))
+print("¿Es el último fragmento?: {}".format(parsed['flag'] == 0))
+
+================================================================================
+TABLA DE REFERENCIA RÁPIDA
+================================================================================
+
+Campo       | Dígitos | Ejemplo    | Descripción
+------------|---------|------------|----------------------------------------
+IP Address  | 9       | 127.0.0.1  | Siempre 127.0.0.1
+Puerto      | 4       | 8885       | Puerto de destino
+TTL         | 3       | 010        | Time To Live
+ID          | 8       | 00000001   | Identification Number
+Offset      | 8       | 00000000   | Offset en bytes
+Tamaño      | 8       | 00000010   | Tamaño del mensaje en bytes
+FLAG        | 1       | 0          | 0=último, 1=más fragmentos
+mensaje     | variable| Hola Mundo | Datos del paquete
+
+TOTAL HEADER: ~48 bytes (para IP 127.0.0.1)
+
+================================================================================
+MTU DE LOS ENLACES (CONFIGURACIÓN DE 5 ROUTERS)
+================================================================================
+
+  R1 ──[MTU:100]── R2 ──[MTU:50]── R3
+                    │               │
+                [MTU:80]        [MTU:55]
+                    │               │
+                    R4 ─[MTU:140]─ R5
+
+ENLACES:
+  R1 ↔ R2: MTU = 100 bytes
+  R2 ↔ R3: MTU = 50 bytes  (¡El más pequeño!)
+  R2 ↔ R4: MTU = 80 bytes
+  R3 ↔ R5: MTU = 55 bytes
+  R4 ↔ R5: MTU = 140 bytes (El más grande)
+
+IMPLICACIONES:
+  - Paquetes mayores a 50 bytes se fragmentarán en el enlace R2-R3
+  - El header (~48 bytes) deja muy poco espacio para datos en MTU=50
+  - En MTU=50, solo caben ~2 bytes de datos por fragmento
+
+================================================================================
+FIN DE LOS EJEMPLOS
+================================================================================
+

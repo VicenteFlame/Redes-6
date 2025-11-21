@@ -1,0 +1,5 @@
+# Tabla de rutas para R5 con MTU
+# Formato: dest_ip port_start port_end gateway_ip gateway_port MTU
+127.0.0.1 8881 8884 127.0.0.1 8884 140
+127.0.0.1 8881 8884 127.0.0.1 8883 55
+
